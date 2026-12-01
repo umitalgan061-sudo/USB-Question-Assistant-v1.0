@@ -36,23 +36,28 @@ class App:
         ttk.Label(root,textvariable=self.status,wraplength=940,padding=8).pack(fill='x')
         root.after(100,self.poll)
         root.bind('<Escape>',lambda e:self.clear())
+
     def write(self,text):
         self.output.configure(state='normal'); self.output.delete('1.0','end'); self.output.insert('1.0',text); self.output.configure(state='disabled')
+
     def clear(self):
         if self.busy:
             self.status.set('Analiz bitene kadar bekleyin; pencereyi kapatabilirsiniz.'); return
         self.image=self.photo=self.question=self.answer=None; self.canvas.delete('all'); self.write(''); self.status.set('Temizlendi.')
+
     def load(self,image):
         if self.busy: return
         if image.width*image.height > 25_000_000: raise ValueError('Görüntü çok büyük. Tek soru kırpın.')
-        self.image=image.convert('RGB'); self.question=self.answer=None; self.write(''); self.render(); self.status.set('Görüntü hazır. Soruyu çöz düğmesini kullanın veya önizlemeye üç kez sağ tıklayın.')
+        self.clicks=TripleClick(); self.image=image.convert('RGB'); self.question=self.answer=None; self.write(''); self.render(); self.status.set('Görüntü hazır. Soruyu çöz düğmesini kullanın veya önizlemeye üç kez sağ tıklayın.')
+
     def open_image(self):
         if self.busy: return
-        file=filedialog.askopenfilename(filetypes=[('Görüntüler','*.png *.jpg *.jpeg *.bmp *.webp')]);
+        file=filedialog.askopenfilename(filetypes=[('Görüntüler','*.png *.jpg *.jpeg *.bmp *.webp')])
         if not file: return
         try:
             with Image.open(file) as img: self.load(img)
         except Exception as ex: messagebox.showerror('Görüntü',str(ex))
+
     def from_clipboard(self):
         if self.busy: return
         try:
@@ -60,6 +65,7 @@ class App:
             if not isinstance(image,Image.Image): raise ValueError('Panoda görüntü yok. Önce ekran alıntısı oluşturun.')
             self.load(image)
         except Exception as ex: messagebox.showerror('Pano',str(ex))
+
     def render(self):
         self.canvas.delete('all')
         if self.image is None:return
@@ -69,25 +75,28 @@ class App:
         if self.answer and self.question and self.answer.choice:
             box=next(c.box for c in self.question.choices if c.letter==self.answer.choice)
             self.canvas.create_rectangle(*(4+v*self.scale for v in box),outline='#188038',width=3)
+
     def on_click(self,event):
         if self.clicks.feed(time.monotonic()): self.start()
         return 'break'
+
     def start(self):
         if self.busy or self.image is None:return
         model=self.model.get().strip()
         if not model: self.status.set('Model adı girin.');return
-        self.busy=True;self.answer=self.question=None;self.render(); self.write(''); self.status.set('OCR ve yerel model analizi sürüyor…')
+        self.busy=True;self.answer=self.question=None;self.render();self.write(''); self.status.set('OCR ve yerel model analizi sürüyor…')
         image=self.image.copy()
         def work():
             try:
                 candidates=[ROOT/'tesseract'/'tesseract.exe',Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')]
-                exe=next((str(p) for p in candidates if p.is_file()),None)
-                question=recognize(image,executable=exe)
+                executable=next((str(p) for p in candidates if p.is_file()),None)
+                question=recognize(image,executable=executable)
                 self.events.put(('question',question))
                 answer=solve(question,model)
                 self.events.put(('answer',answer))
             except Exception as ex:self.events.put(('error',str(ex)))
         threading.Thread(target=work,daemon=True).start()
+
     def poll(self):
         try:
             while True:
@@ -100,6 +109,7 @@ class App:
                     self.busy=False;self.status.set('Analiz başarısız: '+value)
         except queue.Empty:pass
         self.root.after(100,self.poll)
+
     def highlight(self):
         if not self.answer or not self.answer.choice or not self.question:return
         self.render();box=next(c.box for c in self.question.choices if c.letter==self.answer.choice)
@@ -107,6 +117,7 @@ class App:
         self.canvas.create_oval(x-7,y-7,x+7,y+7,outline='#e87500',width=3)
         # The marker stays in the visible preview; no system-wide pointer or clicks.
         self.status.set('Önerilen seçenek önizlemede işaretlendi.')
+
 
 if __name__=='__main__':
     root=tk.Tk();App(root);root.mainloop()

@@ -9,5 +9,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
+      - run: python -m pip install pyflakes==3.4.0
+      - run: python -m pyflakes app.py core.py tests
       - run: python -m unittest discover -s tests -v
       - run: python -m compileall -q app.py core.py
