@@ -6,7 +6,6 @@ from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from PIL import Image, ImageTk, ImageGrab
 from core import TripleClick, recognize, solve
-from core.models import ModelRegistry, ModelCapability
 
 ROOT = Path(__file__).resolve().parent
 
@@ -26,7 +25,7 @@ class App:
         ttk.Button(bar,text='Görüntü aç',command=self.open_image).pack(side='left',padx=3)
         ttk.Button(bar,text='Panodan al',command=self.from_clipboard).pack(side='left',padx=3)
         ttk.Button(bar,text='Soruyu çöz',command=self.start).pack(side='left',padx=3)
-        tty.Button(bar,text='Öneriyi işaretle',command=self.highlight).pack(side='left',padx=3)
+        ttk.Button(bar,text='Öneriyi işaretle',command=self.highlight).pack(side='left',padx=3)
         ttk.Label(bar,text='Yerel model:').pack(side='left',padx=6)
         ttk.Entry(bar,textvariable=self.model,width=20).pack(side='left')
         ttk.Label(root,text='Win+Shift+S ile tek bir soruyu kırpın, ardından Panodan al. Önizlemede üç sağ tıklama da analizi başlatır.',wraplength=940,padding=8).pack(fill='x')
@@ -49,7 +48,7 @@ class App:
     def load(self,image):
         if self.busy: return
         if image.width*image.height > 25_000_000: raise ValueError('Görüntü çok büyük. Tek soru kırpın.')
-        self.image=image.convert('RGB'); self.question=self.answer=None; self.write(''); self.render(); self.status.set('Görüntü hazır. Soruyu çöz düğmesini kullanın veya önizlemeye üç kez sağ tıklayın.')
+        self.clicks=TripleClick(); self.image=image.convert('RGB'); self.question=self.answer=None; self.write(''); self.render(); self.status.set('Görüntü hazır. Soruyu çöz düğmesini kullanın veya önizlemeye üç kez sağ tıklayın.')
 
     def open_image(self):
         if self.busy: return
@@ -85,13 +84,13 @@ class App:
         if self.busy or self.image is None:return
         model=self.model.get().strip()
         if not model: self.status.set('Model adı girin.');return
-        self.busy=True;self.answer=self.question=None;self.write(''); self.status.set('OCR ve yerel model analizi sürüyor…')
+        self.busy=True;self.answer=self.question=None;self.render();self.write(''); self.status.set('OCR ve yerel model analizi sürüyor…')
         image=self.image.copy()
         def work():
             try:
-                from core.ocr import detect_ocr_engine
-                executable = detect_ocr_engine()
-                question=recognize(image,executable=exe)
+                candidates=[ROOT/'tesseract'/'tesseract.exe',Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe')]
+                executable=next((str(p) for p in candidates if p.is_file()),None)
+                question=recognize(image,executable=executable)
                 self.events.put(('question',question))
                 answer=solve(question,model)
                 self.events.put(('answer',answer))

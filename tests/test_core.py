@@ -20,4 +20,17 @@ class CoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):decode_answer('{"choice":"A"}',self.q.choices)
     def test_malformed(self):
         with self.assertRaises(ValueError):decode_answer('not json',self.q.choices)
+    def test_wrapped_choice_box(self):
+        q=parse_lines([('Soru?',B),('A. Bir',B),('B. İki',(5,50,25,65)),('devam',(2,68,40,84))])
+        self.assertEqual(q.choices[1].box,(2,50,40,84))
+    def test_missing_choice_is_not_uncertainty(self):
+        with self.assertRaises(ValueError):
+            decode_answer('{"explanation":"Eksik"}',self.q.choices)
+    def test_extra_fields_rejected(self):
+        with self.assertRaises(ValueError):
+            decode_answer('{"choice":"A","explanation":"Bir","extra":true}',self.q.choices)
+    def test_app_import(self):
+        import app
+        self.assertTrue(callable(app.App))
 if __name__=='__main__':unittest.main()
+

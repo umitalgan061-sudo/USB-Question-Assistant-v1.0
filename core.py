@@ -50,7 +50,7 @@ def parse_lines(lines):
         elif current is None:
             question.append(line)
         else:
-            current = Choice(current.letter, current.text+' '+line, current.box)
+            current = Choice(current.letter, (current.text+' '+line).strip(), (min(current.box[0],box[0]),min(current.box[1],box[1]),max(current.box[2],box[2]),max(current.box[3],box[3])))
             choices[-1] = current
     if not question or len(choices) < 2 or any(not c.text.strip() for c in choices):
         raise ValueError('Soru veya seçenekler okunamadı. A. / B. biçiminde tek soru içeren görüntü kullanın.')
@@ -79,6 +79,8 @@ def decode_answer(raw, choices):
     payload = json.loads(raw)
     if not isinstance(payload, dict):
         raise ValueError('Model yanıtı nesne değil.')
+    if set(payload) != {'choice', 'explanation'}:
+        raise ValueError('Model yanıtı beklenen alanları içermiyor.')
     choice = payload.get('choice')
     explanation = payload.get('explanation')
     if choice is not None and (not isinstance(choice, str) or choice not in {c.letter for c in choices}):
