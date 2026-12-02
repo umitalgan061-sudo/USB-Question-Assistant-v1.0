@@ -1,5 +1,10 @@
 import unittest
-from core import TripleClick, parse_lines, decode_answer
+from core import (TripleClick, parse_lines, decode_answer, recognize, solve,
+                  OCRError, ModelConnectionError, ModelResponseError)
+from unittest.mock import patch, MagicMock
+import io
+import json
+import urllib.error
 B=(1,2,30,40)
 class CoreTests(unittest.TestCase):
     def setUp(self):self.q=parse_lines([('Soru?',B),('A. Bir',B),('B. İki',B),('devam',B)])
@@ -32,5 +37,52 @@ class CoreTests(unittest.TestCase):
     def test_app_import(self):
         import app
         self.assertTrue(callable(app.App))
+    @patch('pytesseract.image_to_data', side_effect=RuntimeError('OCR timeout'))
+    def test_ocr_timeout(self, ocr):
+        with self.assertRaises(OCRError):
+            recognize(object())
+        ocr.assert_called_once()
+    @patch('pytesseract.image_to_data', return_value={'text':[]})
+    def test_empty_ocr(self, ocr):
+        with self.assertRaises(OCRError):
+            recognize(object())
+        ocr.assert_called_once()
+    @patch('pytesseract.image_to_data', return_value={'text':['word']})
+    def test_malformed_ocr(self, ocr):
+        with self.assertRaises(OCRError):
+            recognize(object())
+        ocr.assert_called_once()
+    @patch('core.time.sleep')
+    @patch('core.urllib.request.build_opener')
+    def test_transient_connection_retry(self, build, sleep):
+        opener=build.return_value
+        response=MagicMock()
+        response.__enter__.return_value=io.BytesIO(json.dumps({'response':json.dumps({'choice':'B','explanation':'İki'})}).encode())
+        opener.open.side_effect=[urllib.error.URLError('offline'), response]
+        self.assertEqual(solve(self.q).choice,'B')
+        self.assertEqual(opener.open.call_count,2)
+        sleep.assert_called_once_with(1.0)
+    @patch('core.time.sleep')
+    @patch('core.urllib.request.build_opener')
+    def test_connection_failure_is_bounded(self, build, sleep):
+        build.return_value.open.side_effect=urllib.error.URLError('offline')
+        with self.assertRaises(ModelConnectionError):
+            solve(self.q,max_retries=2)
+        self.assertEqual(build.return_value.open.call_count,2)
+        sleep.assert_called_once()
+    @patch('core.time.sleep')
+    @patch('core.urllib.request.build_opener')
+    def test_bad_model_response_not_retried(self, build, sleep):
+        response=MagicMock()
+        response.__enter__.return_value=io.BytesIO(b'[]')
+        build.return_value.open.return_value=response
+        with self.assertRaises(ModelResponseError):
+            solve(self.q)
+        build.return_value.open.assert_called_once()
+        sleep.assert_not_called()
+    def test_retry_bounds(self):
+        for value in (0,4):
+            with self.assertRaises(ValueError):
+                solve(self.q,max_retries=value)
 if __name__=='__main__':unittest.main()
 
