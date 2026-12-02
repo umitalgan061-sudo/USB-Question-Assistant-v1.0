@@ -6,7 +6,7 @@ import urllib.error
 import socket
 import time
 from dataclasses import dataclass
-from typing import Optional, List, Tuple
+from typing import List, Tuple
 
 @dataclass(frozen=True)
 class Choice:
@@ -46,7 +46,7 @@ class ModelConnectionError(Exception):
     """Raised when local model connection fails."""
     pass
 
-class ModelResponseError(Exception):
+class ModelResponseError(ValueError):
     """Raised when model response is invalid."""
     pass
 
@@ -123,8 +123,8 @@ def recognize(img, lang='tur+eng', executable=None) -> Question:
             key = tuple(data[k][i] for k in ('page_num','block_num','par_num','line_num'))
             x,y,w,h = (data[k][i] for k in ('left','top','width','height'))
             groups.setdefault(key, []).append((word, x, y, x+w, y+h))
-        except (KeyError, IndexError) as e:
-            continue
+        except (KeyError, IndexError, TypeError) as e:
+            raise OCRError('OCR veri yapısı hatalı.') from e
     
     if not groups:
         raise OCRError('No text lines detected in image')
@@ -178,6 +178,10 @@ def _make_request_with_retry(
     backoff: float = 1.0
 ) -> dict:
     """Make HTTP request with retry logic for local model connection."""
+    if not isinstance(max_retries, int) or not 1 <= max_retries <= 3:
+        raise ValueError('Deneme sayısı 1 ile 3 arasında olmalıdır.')
+    if not isinstance(timeout, (int, float)) or not 0 < timeout <= 120:
+        raise ValueError('Zaman aşımı 0 ile 120 saniye arasında olmalıdır.')
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     
     last_error = None
@@ -185,7 +189,10 @@ def _make_request_with_retry(
         try:
             request = urllib.request.Request(url, data=data, headers=headers)
             with opener.open(request, timeout=timeout) as response:
-                return json.load(response)
+                payload = json.load(response)
+                if not isinstance(payload, dict):
+                    raise ModelResponseError('Model yanıtı nesne değil.')
+                return payload
         except urllib.error.HTTPError as e:
             last_error = ModelConnectionError(f'HTTP {e.code}: {e.reason}')
             if e.code >= 500 and attempt < max_retries - 1:
@@ -206,7 +213,9 @@ def _make_request_with_retry(
             raise last_error from e
         except json.JSONDecodeError as e:
             raise ModelResponseError(f'Model yanıtı geçerli JSON değil: {e}') from e
-        except Exception as e:
+        except ModelResponseError:
+            raise
+        except OSError as e:
             last_error = ModelConnectionError(f'Beklenmeyen hata: {e}')
             if attempt < max_retries - 1:
                 time.sleep(backoff * (attempt + 1))
@@ -252,7 +261,7 @@ def solve(question: Question, model='qwen2.5:7b', timeout=90, max_retries=3) -> 
     
     response = _make_request_with_retry(url, data, headers, timeout, max_retries)
     
-    if 'response' not in response:
+    if not isinstance(response.get('response'), str):
         raise ModelResponseError('Model yanıtında "response" alanı yok.')
     
     return decode_answer(response['response'], question.choices)
