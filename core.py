@@ -144,10 +144,27 @@ def recognize(img, lang='tur+eng', executable=None) -> Question:
     
     return parse_lines(lines)
 
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ModelResponseError('Model yanıtında tekrarlanan JSON alanı var.')
+        result[key] = value
+    return result
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Keep selected practice text on the configured local endpoint."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def decode_answer(raw: str, choices: tuple[Choice, ...]) -> Answer:
     """Parse and validate model response."""
     try:
-        payload = json.loads(raw)
+        if not isinstance(raw, str) or len(raw) > 32768:
+            raise ModelResponseError('Model yanıtı geçersiz veya çok uzun.')
+        payload = json.loads(raw, object_pairs_hook=_unique_json_object)
     except json.JSONDecodeError as e:
         raise ModelResponseError(f'Model yanıtı geçerli JSON değil: {e}') from e
     
@@ -182,14 +199,20 @@ def _make_request_with_retry(
         raise ValueError('Deneme sayısı 1 ile 3 arasında olmalıdır.')
     if not isinstance(timeout, (int, float)) or not 0 < timeout <= 120:
         raise ValueError('Zaman aşımı 0 ile 120 saniye arasında olmalıdır.')
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
     
     last_error = None
     for attempt in range(max_retries):
         try:
             request = urllib.request.Request(url, data=data, headers=headers)
             with opener.open(request, timeout=timeout) as response:
-                payload = json.load(response)
+                raw = response.read(262145)
+                if len(raw) > 262144:
+                    raise ModelResponseError('Model sunucusu yanıtı çok büyük.')
+                try:
+                    payload = json.loads(raw, object_pairs_hook=_unique_json_object)
+                except UnicodeError as e:
+                    raise ModelResponseError('Model sunucusu yanıt kodlaması geçersiz.') from e
                 if not isinstance(payload, dict):
                     raise ModelResponseError('Model yanıtı nesne değil.')
                 return payload

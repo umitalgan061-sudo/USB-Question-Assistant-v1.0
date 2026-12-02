@@ -84,5 +84,22 @@ class CoreTests(unittest.TestCase):
         for value in (0,4):
             with self.assertRaises(ValueError):
                 solve(self.q,max_retries=value)
+    def test_duplicate_json_fields_rejected(self):
+        with self.assertRaises(ModelResponseError):
+            decode_answer('{"choice":"A","choice":"B","explanation":"İki"}', self.q.choices)
+    def test_oversized_answer_rejected(self):
+        with self.assertRaises(ModelResponseError):
+            decode_answer(json.dumps({'choice':'A','explanation':'x'*33000}), self.q.choices)
+    @patch('core.urllib.request.build_opener')
+    def test_oversized_transport_rejected(self, build):
+        response=MagicMock()
+        response.__enter__.return_value=io.BytesIO(b'x'*262145)
+        build.return_value.open.return_value=response
+        with self.assertRaises(ModelResponseError):
+            solve(self.q)
+        build.return_value.open.assert_called_once()
+    def test_redirect_handler_does_not_forward(self):
+        from core import _NoRedirect
+        self.assertIsNone(_NoRedirect().redirect_request(None,None,307,'redirect',{},'https://example.invalid'))
 if __name__=='__main__':unittest.main()
 
